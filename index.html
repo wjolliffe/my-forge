@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>The Digital Forge</title>
+    <style>
+        /* --- ENVIRONMENT DIVISION --- */
+        body, html {
+            margin: 0; padding: 0;
+            background-color: #1a1a1a;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            width: 100vw; height: 100vh;
+        }
+
+        .viewport { width: 100vw; height: 100vh; position: relative; }
+
+        .screen {
+            position: absolute; top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            padding-top: 20px;
+            box-sizing: border-box;
+        }
+
+        .screen.active { display: flex; }
+
+        #forge-screen {
+            background: radial-gradient(circle, #2a1005 0%, #1a1a1a 70%);
+            overflow-y: auto;
+        }
+
+        h2, p { text-align: center; margin: 5px 0; width: 100%; z-index: 20; position: relative; }
+
+        #hearth-container, #rack-list, #scrap-yard {
+            width: 100%;
+            min-height: 100%;
+            position: relative;
+            margin-top: 20px;
+            padding-bottom: 120px;
+        }
+
+        .iron-bar {
+            width: 85vw; height: 55px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: #000;
+            z-index: 5;
+            cursor: pointer;
+            border: 1px solid rgba(255,255,255,0.1);
+            transition: background-color 1s;
+        }
+
+        #hearth-container .iron-bar { position: absolute; left: 50%; transform: translateX(-50%); transition: top 0.5s, bottom 0.5s, background-color 1s; }
+        #rack-list .iron-bar, #scrap-yard .iron-bar { position: relative; margin: 10px auto; }
+
+        .nav-buttons {
+            position: fixed; bottom: 0; width: 100%;
+            background: #111; display: flex; justify-content: center;
+            gap: 10px; padding: 15px 0; z-index: 1000;
+            border-top: 2px solid #333;
+        }
+        
+        button { padding: 12px 20px; background: #333; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        .active-nav { background: #ff4400; }
+        
+        .quench-btn { position: absolute; right: 5px; background: #0066ff; color: white; border: none; width: 30px; height: 30px; border-radius: 4px; cursor: pointer; }
+        .fire-btn { position: absolute; right: 45px; background: #ff4400; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
+        .restore-btn { position: absolute; right: 5px; background: #444; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div class="viewport" id="master-view">
+        
+        <section class="screen" id="rack-screen">
+            <h2>The Rack</h2>
+            <div style="background: #222; padding: 15px; border-radius: 10px; margin-bottom: 10px; border: 1px dashed #444; width: 80%; z-index: 30;">
+                <input type="text" id="new-iron-label" placeholder="Name of Iron..." style="padding: 10px; width: 45%;">
+                <select id="new-iron-origin" style="padding: 10px;">
+                    <option value="TOP">Top (Project)</option>
+                    <option value="BOTTOM">Bottom (Life)</option>
+                </select>
+                
+                <div style="margin-top: 10px; font-size: 0.8rem; color: #aaa;">
+                    Cooling Speed: <span style="float:right;">Slow ——— Fast</span>
+                    <input type="range" id="decay-slider" min="0.1" max="10" step="0.1" value="4" style="width: 100%; margin-top: 5px;">
+                </div>
+
+                <button onclick="addNewIron()" style="background: #ff4400; margin-top: 10px; width: 100%; font-weight: bold;">STRIKE NEW IRON</button>
+            </div>
+            <div id="rack-list"></div>
+        </section>
+
+        <section class="screen active" id="forge-screen">
+            <h2>The Forge</h2>
+            <p>Active Irons (Fast Burn on Top)</p>
+            <div id="hearth-container"></div>
+        </section>
+
+        <section class="screen" id="quench-screen">
+            <h2>The Quench</h2>
+            <p>Scrap Yard</p>
+            <div id="scrap-yard" style="width: 100%; display: flex; flex-direction: column; align-items: center;"></div>
+        </section>
+
+    </div>
+
+    <div class="nav-buttons">
+        <button onclick="goToScreen(0)">Rack</button>
+        <button onclick="goToScreen(1)" class="active-nav">Forge</button>
+        <button onclick="goToScreen(2)">Quench</button>
+    </div>
+
+    <script>
+        /* --- DATA --- */
+        let irons = [
+            { id: 1, label: "8-Person Dinner", origin: "BOTTOM", temp: 100, decay: 0.04, status: 'FORGE' },
+            { id: 2, label: "Walnut Bench", origin: "TOP", temp: 40, decay: 0.005, status: 'FORGE' }
+        ];
+
+        let displacement = 0;
+
+        /* --- PERSISTENCE --- */
+        function saveToDisk() {
+            localStorage.setItem('forgeData', JSON.stringify(irons));
+        }
+
+        function loadFromDisk() {
+            const saved = localStorage.getItem('forgeData');
+            if (saved) {
+                irons = JSON.parse(saved);
+                renderAll();
+            }
+        }
+
+        /* --- NAVIGATION --- */
+        function goToScreen(index) {
+            const screens = document.querySelectorAll('.screen');
+            const buttons = document.querySelectorAll('.nav-buttons button');
+            screens.forEach((s, i) => s.classList.toggle('active', i === index));
+            buttons.forEach((b, i) => b.classList.toggle('active-nav', i === index));
+        }
+
+        /* --- ENGINE --- */
+        setInterval(() => {
+            updatePhysics();
+            renderAll();
+            saveToDisk();
+        }, 1000);
+
+        function updatePhysics() {
+            let totalBottomHeat = 0, bottomCount = 0;
+            irons.forEach(iron => {
+                if (iron.status === 'FORGE') {
+                    iron.temp = Math.max(0, iron.temp - iron.decay);
+                    if (iron.origin === "BOTTOM") {
+                        totalBottomHeat += iron.temp;
+                        bottomCount++;
+                    }
+                }
+            });
+            displacement = bottomCount > 0 ? (totalBottomHeat / bottomCount) * 0.4 : 0;
+        }
+
+        /* --- VIEW --- */
+        function renderAll() {
+            const hearth = document.getElementById('hearth-container');
+            const rack = document.getElementById('rack-list');
+            const yard = document.getElementById('scrap-yard');
+            if (!hearth || !rack || !yard) return;
+
+            hearth.innerHTML = ''; rack.innerHTML = ''; yard.innerHTML = '';
+
+            // Empty Bin Logic
+            if (irons.some(i => i.status === 'SCRAP')) {
+                const clearBtn = document.createElement('button');
+                clearBtn.innerText = "EMPTY SCRAP BIN";
+                clearBtn.style.cssText = "background: #800; width: 80%; margin: 10px 0; font-weight: bold;";
+                clearBtn.onclick = () => { if(confirm("Permanently delete scrap?")) { irons = irons.filter(i => i.status !== 'SCRAP'); } };
+                yard.appendChild(clearBtn);
+            }
+
+            // CRITICAL: Sort Forge items by decay (highest/fastest first)
+            const forgeItems = irons
+                .filter(i => i.status === 'FORGE')
+                .sort((a, b) => b.decay - a.decay);
+            
+            irons.forEach(iron => {
+                const el = document.createElement('div');
+                el.className = 'iron-bar';
+                
+                if (iron.status === 'FORGE') {
+                    let color = iron.temp > 85 ? "#fff" : iron.temp > 50 ? "#ff4400" : iron.temp > 15 ? "#882200" : "#3c3c3c";
+                    el.style.backgroundColor = color;
+                    el.innerText = `${iron.label} - ${Math.round(iron.temp)}%`;
+                    el.onclick = () => iron.temp = 100;
+                    
+                    const qBtn = document.createElement('button');
+                    qBtn.innerText = "X"; qBtn.className = "quench-btn";
+                    qBtn.onclick = (e) => { e.stopPropagation(); iron.status = 'SCRAP'; };
+                    el.appendChild(qBtn);
+
+                    if (iron.origin === "TOP") {
+                        let topIdx = forgeItems.filter(i => i.origin === 'TOP').indexOf(iron);
+                        el.style.top = `calc(${15 + displacement}% + ${topIdx * 65}px)`;
+                    } else {
+                        let botIdx = forgeItems.filter(i => i.origin === 'BOTTOM').indexOf(iron);
+                        el.style.bottom = `calc(15% + ${botIdx * 65}px)`;
+                    }
+                    hearth.appendChild(el);
+                } 
+                else if (iron.status === 'RACK') {
+                    el.style.backgroundColor = "#333";
+                    el.style.color = "#eee";
+                    el.innerText = iron.label;
+                    
+                    const fBtn = document.createElement('button');
+                    fBtn.innerText = "FIRE"; fBtn.className = "fire-btn";
+                    fBtn.onclick = (e) => { e.stopPropagation(); iron.status = 'FORGE'; iron.temp = 100; goToScreen(1); };
+                    el.appendChild(fBtn);
+
+                    const xBtn = document.createElement('button');
+                    xBtn.innerText = "X"; xBtn.className = "quench-btn";
+                    xBtn.style.background = "#444";
+                    xBtn.onclick = (e) => { e.stopPropagation(); iron.status = 'SCRAP'; };
+                    el.appendChild(xBtn);
+
+                    rack.appendChild(el);
+                }
+                else if (iron.status === 'SCRAP') {
+                    el.style.backgroundColor = "#222";
+                    el.style.color = "#666";
+                    el.innerText = iron.label;
+                    const rBtn = document.createElement('button');
+                    rBtn.innerText = "REST"; rBtn.className = "restore-btn";
+                    rBtn.onclick = (e) => { e.stopPropagation(); iron.status = 'RACK'; };
+                    el.appendChild(rBtn);
+                    yard.appendChild(el);
+                }
+            });
+        }
+
+        function addNewIron() {
+            const labelInput = document.getElementById('new-iron-label');
+            const originInput = document.getElementById('new-iron-origin');
+            const decayInput = document.getElementById('decay-slider');
+            
+            if (!labelInput.value.trim()) return;
+            
+            // Scaled decay: Slider 1 is very slow, 10 is very fast.
+            const decayRate = parseFloat(decayInput.value) * 0.01;
+
+            irons.push({ 
+                id: Date.now(), 
+                label: labelInput.value, 
+                origin: originInput.value, 
+                temp: 0, 
+                decay: decayRate, 
+                status: 'RACK' 
+            });
+            
+            labelInput.value = ""; 
+            renderAll();
+        }
+
+        loadFromDisk();
+    </script>
+</body>
+</html>
